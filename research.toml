@@ -1,0 +1,27 @@
+# research.toml — auto-research configuration for hefa AI playability
+
+tag = "ai-playability"
+
+# The bot (evaluation harness) and the engine it interacts with
+modifiable_files = [
+  "src/engine/engine.ts",
+  "src/engine/data.ts",
+  "src/engine/types.ts",
+  "bench/bot.ts",
+]
+
+readonly_files = [
+  "src/engine/rng.ts",
+  "src/engine/mapgen.ts",
+  "src/engine/index.ts",
+  "src/cli/main.ts",
+  "src/engine/engine.test.ts",
+]
+
+run_command = "npx tsx bench/bot.ts"
+
+metric_grep = "^bot_score:"
+metric_name = "bot_score"
+metric_direction = "higher"
+
+timeout_seconds = 60

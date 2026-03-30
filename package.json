@@ -1,0 +1,31 @@
+{
+  "name": "hefa",
+  "version": "1.0.0",
+  "description": "Headless Factorio: A factory optimization game for LLM agents",
+  "type": "module",
+  "bin": {
+    "hefa": "dist/cli/main.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "hefa": "tsx src/cli/main.ts",
+    "server": "tsx src/server/index.ts",
+    "viz": "cd web && npx vite",
+    "dev": "npx concurrently \"npm run server\" \"npm run viz\""
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.2"
+  },
+  "dependencies": {
+    "ws": "^8.20.0"
+  }
+}
