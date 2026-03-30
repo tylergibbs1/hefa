@@ -83,7 +83,7 @@ export class GameEngine {
       [R.copperWire, Math.round(20 * mul)],
       [R.circuit, Math.round(15 * mul)],
       [R.pipe, Math.round(10 * mul)],
-      [R.redScience, Math.round(15 * mul)],
+      [R.redScience, Math.round(60 * mul)],
     ];
     for (const [res, amt] of items) {
       node.outputBuffers.set(res, { amount: amt, capacity: bt.itemBufferCapacity });

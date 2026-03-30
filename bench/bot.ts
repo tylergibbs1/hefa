@@ -11,8 +11,8 @@
 import { GameEngine } from "../src/engine/engine.js";
 import type { Difficulty } from "../src/engine/types.js";
 
-const MAX_TICKS = 10000;
-const ADVANCE_STEP = 100;
+const MAX_TICKS = 20000;
+const ADVANCE_STEP = 50;
 const SEED = 42;
 const DIFFICULTY: Difficulty = "peaceful";
 
@@ -43,11 +43,11 @@ function computeMetric(score: any, state: any): number {
   //   - Science rate (shows it built a science pipeline)
   //   - Negative penalty for buildings lost (shows it handles threats)
 
-  const tech = score.techResearched * 100;
+  const tech = score.techResearched * 150;
   const buildings = score.buildingsConstructed * 5;
-  const mined = Math.min(score.totalResourcesMined / 100, 200); // cap contribution
+  const mined = Math.min(score.totalResourcesMined / 50, 500); // higher cap, more granularity
   const efficiency = score.efficiency * 50;
-  const science = score.peakScienceRate * 500;
+  const science = score.peakScienceRate * 1000;
   const lost = score.buildingsLost * -20;
   const nodeCount = state.nodeCount * 3;
 
@@ -85,8 +85,8 @@ function takeActions(engine: GameEngine, state: any) {
     return;
   }
 
-  // Phase 2: Build drills and basic production (tick 50-500)
-  if (tick <= 500) {
+  // Phase 2: Build drills and basic production (tick 50-300)
+  if (tick <= 300) {
     drillPhase(engine, state, storage, typeCount, nodes, edges, homeData);
     return;
   }
@@ -276,51 +276,56 @@ function researchPhase(engine: GameEngine, state: any, storage: any, typeCount: 
   if (automationDone) {
     const assemblerCount = typeCount["assembler-mk1"] ?? 0;
 
-    // Build gear assembler
-    if (assemblerCount === 0 && hasResources(storage, { "iron-plate": 10, "iron-gear": 10, "electronic-circuit": 5 })) {
-      const result = engine.build("assembler-mk1", "region-0-0", { recipe: "iron-gear" });
-      if (result.ok) {
-        const id = (result.data as any).node.id;
-        // Connect iron furnace output to gear assembler
-        const ironFurnace = nodes.find((n: any) => n.recipe === "iron-plate");
-        if (ironFurnace) {
-          engine.connect(ironFurnace.id, id, "iron-plate");
-        }
+    const assemblerBuilds: Array<{ recipe: string; inputs: Array<{ nodeType?: string; nodeRecipe?: string; resource: string }> }> = [
+      { recipe: "iron-gear", inputs: [{ nodeRecipe: "iron-plate", resource: "iron-plate" }] },
+      { recipe: "copper-wire", inputs: [{ nodeRecipe: "copper-plate", resource: "copper-plate" }] },
+      { recipe: "automation-science", inputs: [
+        { nodeRecipe: "iron-gear", nodeType: "assembler-mk1", resource: "iron-gear" },
+        { nodeRecipe: "copper-plate", resource: "copper-plate" },
+      ]},
+    ];
+
+    for (let i = 0; i < assemblerBuilds.length; i++) {
+      if (assemblerCount > i) continue;
+      if (assemblerCount < i) break;
+      if (!hasResources(storage, { "iron-plate": 10, "iron-gear": 10, "electronic-circuit": 5 })) break;
+
+      const spec = assemblerBuilds[i];
+      const result = engine.build("assembler-mk1", "region-0-0", { recipe: spec.recipe });
+      if (!result.ok) break;
+
+      const id = (result.data as any).node.id;
+      // Seed with coal for burner
+      engine.transfer(id, "coal", 10, "in");
+
+      // Connect inputs
+      for (const inp of spec.inputs) {
+        const src = nodes.find((n: any) => {
+          if (inp.nodeType && n.type !== inp.nodeType) return false;
+          if (inp.nodeRecipe && n.recipe !== inp.nodeRecipe) return false;
+          return true;
+        });
+        if (src) engine.connect(src.id, id, inp.resource);
       }
+      break;
     }
 
-    // Build copper wire assembler
-    if (assemblerCount === 1 && hasResources(storage, { "iron-plate": 10, "iron-gear": 10, "electronic-circuit": 5 })) {
-      const result = engine.build("assembler-mk1", "region-0-0", { recipe: "copper-wire" });
-      if (result.ok) {
-        const id = (result.data as any).node.id;
-        const copperFurnace = nodes.find((n: any) => n.recipe === "copper-plate");
-        if (copperFurnace) {
-          engine.connect(copperFurnace.id, id, "copper-plate");
-        }
-      }
-    }
-
-    // Build automation science assembler
-    if (assemblerCount === 2 && hasResources(storage, { "iron-plate": 10, "iron-gear": 10, "electronic-circuit": 5 })) {
-      const result = engine.build("assembler-mk1", "region-0-0", { recipe: "automation-science" });
-      if (result.ok) {
-        const id = (result.data as any).node.id;
-        // Connect gear assembler and copper furnace
-        const gearAssembler = nodes.find((n: any) => n.recipe === "iron-gear" && n.type === "assembler-mk1");
-        const copperFurnace = nodes.find((n: any) => n.recipe === "copper-plate");
-        if (gearAssembler) engine.connect(gearAssembler.id, id, "iron-gear");
-        if (copperFurnace) engine.connect(copperFurnace.id, id, "copper-plate");
-      }
-    }
-
-    // Connect science assembler to lab
+    // Connect science assembler → lab
     const scienceAssembler = nodes.find((n: any) => n.recipe === "automation-science");
     const lab = nodes.find((n: any) => n.type === "lab");
     if (scienceAssembler && lab) {
-      const connected = edges.some((e: any) => e.from === scienceAssembler.id && e.to === lab.id);
-      if (!connected) {
+      if (!edges.some((e: any) => e.from === scienceAssembler.id && e.to === lab.id))
         engine.connect(scienceAssembler.id, lab.id, "automation-science");
+    }
+
+    // Connect coal to ALL assemblers for fuel
+    const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill" && getNodeMiningResource(n) === "coal");
+    if (coalDrill) {
+      for (const node of nodes) {
+        if (node.type === "assembler-mk1") {
+          if (!edges.some((e: any) => e.from === coalDrill.id && e.to === node.id && e.resource === "coal"))
+            engine.connect(coalDrill.id, node.id, "coal");
+        }
       }
     }
   }

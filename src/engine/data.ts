@@ -146,7 +146,7 @@ defBuilding({
 defBuilding({
   id: B.offshorePump, name: "Offshore Pump", role: "extractor",
   buildCost: [{ resource: R.ironPlate, amount: 5 }, { resource: R.pipe, amount: 2 }],
-  powerDraw: 1, miningRate: 10, extractsResource: R.water, requiresLake: false,
+  powerDraw: 0, miningRate: 10, extractsResource: R.water, requiresLake: false,
   maxHealth: 100,
   fluidBufferCapacity: 200,
 });
@@ -171,7 +171,7 @@ defBuilding({
   id: B.assembler1, name: "Assembler Mk1", role: "processor",
   buildCost: [{ resource: R.ironPlate, amount: 10 }, { resource: R.ironGear, amount: 10 }, { resource: R.circuit, amount: 5 }],
   allowedCategories: ["crafting"], maxInputTypes: 2,
-  powerDraw: 8, craftingSpeed: 0.5,
+  burner: true, fuelConsumption: 2, craftingSpeed: 0.5,
   pollutionPerTick: 0.2, maxHealth: 300,
   unlockedBy: techId("automation"),
 });
