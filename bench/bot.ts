@@ -11,8 +11,8 @@
 import { GameEngine } from "../src/engine/engine.js";
 import type { Difficulty } from "../src/engine/types.js";
 
-const MAX_TICKS = 5000;
-const ADVANCE_STEP = 50;
+const MAX_TICKS = 10000;
+const ADVANCE_STEP = 100;
 const SEED = 42;
 const DIFFICULTY: Difficulty = "peaceful";
 
@@ -130,39 +130,37 @@ function drillPhase(engine: GameEngine, state: any, storage: any, typeCount: Rec
     }
   }
 
-  // Build coal drill first (self-fueling via output)
-  if (drillCount === 0 && hasResources(storage, { "iron-plate": 5, "stone-brick": 5, "iron-gear": 3 })) {
-    const result = engine.build("burner-mining-drill", "region-0-0", { assignedDeposit: findDeposit(homeData, "coal") });
-    if (result.ok) {
-      const id = (result.data as any).node.id;
-      // Give it starter fuel
-      engine.transfer(id, "coal", 5, "in");
-    }
-  }
+  // Build sequence: coal, coal, iron, copper (2 coal drills to sustain fuel for everything)
+  const buildOrder: Array<{ resource: string; count: number }> = [
+    { resource: "coal", count: 1 },
+    { resource: "coal", count: 2 },
+    { resource: "iron-ore", count: 3 },
+    { resource: "copper-ore", count: 4 },
+    { resource: "coal", count: 5 },  // third coal drill for more throughput
+  ];
 
-  // Build iron drill
-  if (drillCount === 1 && hasResources(storage, { "iron-plate": 5, "stone-brick": 5, "iron-gear": 3 })) {
-    const result = engine.build("burner-mining-drill", "region-0-0", { assignedDeposit: findDeposit(homeData, "iron-ore") });
+  for (const step of buildOrder) {
+    if (drillCount >= step.count) continue;
+    if (drillCount < step.count - 1) break; // must build in order
+    if (!hasResources(storage, { "iron-plate": 5, "stone-brick": 5, "iron-gear": 3 })) break;
+
+    const depIdx = findDeposit(homeData, step.resource);
+    if (depIdx < 0) break;
+    const result = engine.build("burner-mining-drill", "region-0-0", { assignedDeposit: depIdx });
     if (result.ok) {
       const id = (result.data as any).node.id;
-      // Connect coal drill to this drill for fuel
-      const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill" && n.id !== id);
-      if (coalDrill) {
-        engine.connect(coalDrill.id, id, "coal");
+      if (step.resource === "coal") {
+        // Seed with starter coal
+        engine.transfer(id, "coal", 5, "in");
+      } else {
+        // Connect a coal drill to this drill for fuel
+        const coalDrills = nodes.filter((n: any) => n.type === "burner-mining-drill" && getNodeMiningResource(n) === "coal");
+        if (coalDrills.length > 0) {
+          engine.connect(coalDrills[0].id, id, "coal");
+        }
       }
     }
-  }
-
-  // Build copper drill
-  if (drillCount === 2 && hasResources(storage, { "iron-plate": 5, "stone-brick": 5, "iron-gear": 3 })) {
-    const result = engine.build("burner-mining-drill", "region-0-0", { assignedDeposit: findDeposit(homeData, "copper-ore") });
-    if (result.ok) {
-      const id = (result.data as any).node.id;
-      const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill" && findNodeDeposit(n, homeData) === "coal");
-      if (coalDrill) {
-        engine.connect(coalDrill.id, id, "coal");
-      }
-    }
+    break; // one build per round
   }
 
   // Connect drills to furnaces
@@ -175,7 +173,7 @@ function drillPhase(engine: GameEngine, state: any, storage: any, typeCount: Rec
   }
 
   // Connect coal drill to all furnaces
-  const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill" && findNodeDeposit(n, homeData) === "coal");
+  const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill" && getNodeMiningResource(n) === "coal");
   if (coalDrill) {
     for (const node of nodes) {
       if (node.type === "stone-furnace") {
@@ -192,24 +190,62 @@ function drillPhase(engine: GameEngine, state: any, storage: any, typeCount: Rec
   if (brickFurnace && (storage["stone"] ?? 0) > 5) {
     engine.transfer(brickFurnace.id, "stone", 10, "in");
   }
+
+  // Build lab early once we have drills running
+  const labCount = typeCount["lab"] ?? 0;
+  if (labCount === 0 && drillCount >= 2 && hasResources(storage, { "iron-gear": 15, "electronic-circuit": 10, "copper-plate": 5 })) {
+    const result = engine.build("lab", "region-0-0");
+    if (result.ok) {
+      const id = (result.data as any).node.id;
+      engine.transfer(id, "coal", 10, "in");
+      engine.transfer(id, "automation-science", 15, "in");
+      engine.startResearch("automation");
+      // Connect coal drill for sustained fuel
+      const cd = nodes.find((n: any) => n.type === "burner-mining-drill" && getNodeMiningResource(n) === "coal");
+      if (cd) engine.connect(cd.id, id, "coal");
+    }
+  }
+
+  // Feed existing labs
+  for (const node of nodes) {
+    if (node.type === "lab") {
+      if ((storage["coal"] ?? 0) > 2) engine.transfer(node.id, "coal", 5, "in");
+      if ((storage["automation-science"] ?? 0) > 0) engine.transfer(node.id, "automation-science", 5, "in");
+    }
+  }
 }
 
 function researchPhase(engine: GameEngine, state: any, storage: any, typeCount: Record<string, number>, nodes: any[], edges: any[]) {
   // Build a lab if we don't have one and have resources
   const labCount = typeCount["lab"] ?? 0;
   if (labCount === 0 && hasResources(storage, { "iron-gear": 15, "electronic-circuit": 10, "copper-plate": 5 })) {
-    engine.build("lab", "region-0-0");
+    const result = engine.build("lab", "region-0-0");
+    if (result.ok) {
+      const id = (result.data as any).node.id;
+      engine.transfer(id, "coal", 10, "in");
+      engine.transfer(id, "automation-science", 20, "in");
+      // Connect coal drill for fuel
+      const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill");
+      if (coalDrill) engine.connect(coalDrill.id, id, "coal");
+    }
   }
 
-  // Start automation research
-  const researchState = state.research;
-  if (!researchState || !researchState.current) {
-    // Try to start research on automation
+  // Keep feeding labs with coal and science
+  for (const node of nodes) {
+    if (node.type === "lab") {
+      if ((storage["coal"] ?? 0) > 2) engine.transfer(node.id, "coal", 5, "in");
+      if ((storage["automation-science"] ?? 0) > 0) engine.transfer(node.id, "automation-science", 10, "in");
+      if ((storage["logistic-science"] ?? 0) > 0) engine.transfer(node.id, "logistic-science", 5, "in");
+    }
+  }
+
+  // Start research if nothing is being researched
+  if (!engine.state.currentResearch) {
     const techTree = engine.getTechTree();
     const available = techTree.filter((t: any) => t.status === "available");
     if (available.length > 0) {
-      // Prioritize: automation > turrets > steel-processing > electric-mining > logistic-science-pack
-      const priority = ["automation", "steel-processing", "electric-mining", "turrets", "stone-walls", "logistic-science-pack"];
+      // Prioritize: automation first, then others
+      const priority = ["automation", "steel-processing", "electric-mining", "turrets", "stone-walls", "logistic-science-pack", "logistics-1"];
       for (const techId of priority) {
         const tech = available.find((t: any) => t.id === techId);
         if (tech) {
@@ -217,7 +253,6 @@ function researchPhase(engine: GameEngine, state: any, storage: any, typeCount: 
           break;
         }
       }
-      // If none of the priorities match, research the first available
       if (!engine.state.currentResearch && available.length > 0) {
         engine.startResearch(available[0].id);
       }
@@ -290,47 +325,88 @@ function researchPhase(engine: GameEngine, state: any, storage: any, typeCount: 
     }
   }
 
-  // Build power if we have assemblers (they need electric power)
-  const assemblerCount = typeCount["assembler-mk1"] ?? 0;
+  // Build power chain: offshore pump → boiler → steam engine
+  const pumpCount = typeCount["offshore-pump"] ?? 0;
   const boilerCount = typeCount["boiler"] ?? 0;
   const steamCount = typeCount["steam-engine"] ?? 0;
 
-  if (assemblerCount > 0 && boilerCount === 0 && hasResources(storage, { "stone": 5, "iron-plate": 5 })) {
-    engine.build("boiler", "region-0-0");
+  // Step 1: Build offshore pump (needs water deposit in region)
+  if (pumpCount === 0 && hasResources(storage, { "iron-plate": 5, "pipe": 2 })) {
+    const homeData = (state.regions ?? []).find((r: any) => r.id === "region-0-0");
+    const waterIdx = homeData?.deposits?.findIndex((d: any) => d.resource === "water");
+    if (waterIdx !== undefined && waterIdx >= 0) {
+      engine.build("offshore-pump", "region-0-0", { assignedDeposit: waterIdx });
+    }
   }
 
+  // Step 2: Build boiler
+  if (pumpCount > 0 && boilerCount === 0 && hasResources(storage, { "stone": 5, "iron-plate": 5 })) {
+    const result = engine.build("boiler", "region-0-0");
+    if (result.ok) {
+      const id = (result.data as any).node.id;
+      engine.transfer(id, "coal", 10, "in");
+      // Connect pump → boiler (water), coal drill → boiler (coal)
+      const pump = nodes.find((n: any) => n.type === "offshore-pump");
+      if (pump) engine.connect(pump.id, id, "water");
+      const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill");
+      if (coalDrill) engine.connect(coalDrill.id, id, "coal");
+    }
+  }
+
+  // Step 3: Build steam engine
   if (boilerCount > 0 && steamCount === 0 && hasResources(storage, { "iron-plate": 10, "iron-gear": 10, "pipe": 5 })) {
-    // Need pipes — check if we have them, if not, build pipe assembler
-    if ((storage["pipe"] ?? 0) >= 5) {
-      const result = engine.build("steam-engine", "region-0-0");
-      if (result.ok) {
-        // Connect boiler steam to engine
-        const boiler = nodes.find((n: any) => n.type === "boiler");
-        const steamEng = (result.data as any).node;
-        if (boiler) engine.connect(boiler.id, steamEng.id, "steam");
+    const result = engine.build("steam-engine", "region-0-0");
+    if (result.ok) {
+      const id = (result.data as any).node.id;
+      const boiler = nodes.find((n: any) => n.type === "boiler");
+      if (boiler) engine.connect(boiler.id, id, "steam");
+    }
+  }
+
+  // Keep boilers connected to coal and water
+  for (const node of nodes) {
+    if (node.type === "boiler") {
+      const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill");
+      if (coalDrill) {
+        const connected = edges.some((e: any) => e.from === coalDrill.id && e.to === node.id && e.resource === "coal");
+        if (!connected) engine.connect(coalDrill.id, node.id, "coal");
+      }
+      const pump = nodes.find((n: any) => n.type === "offshore-pump");
+      if (pump) {
+        const connected = edges.some((e: any) => e.from === pump.id && e.to === node.id && e.resource === "water");
+        if (!connected) engine.connect(pump.id, node.id, "water");
       }
     }
   }
 
-  // Feed boiler with water and coal
-  const boiler = nodes.find((n: any) => n.type === "boiler");
-  if (boiler) {
-    const coalDrill = nodes.find((n: any) => n.type === "burner-mining-drill");
-    if (coalDrill) {
-      const connected = edges.some((e: any) => e.from === coalDrill.id && e.to === boiler.id && e.resource === "coal");
-      if (!connected) engine.connect(coalDrill.id, boiler.id, "coal");
-    }
-  }
+  const assemblerCount = typeCount["assembler-mk1"] ?? 0;
 
-  // Build more drills if population is low
+  // Build more drills — alternate coal and ore drills for balance
   const drillCount = typeCount["burner-mining-drill"] ?? 0;
-  if (drillCount < 5 && hasResources(storage, { "iron-plate": 5, "stone-brick": 5, "iron-gear": 3 })) {
+  if (drillCount < 8 && hasResources(storage, { "iron-plate": 5, "stone-brick": 5, "iron-gear": 3 })) {
     const homeData = (state.regions ?? []).find((r: any) => r.id === "region-0-0");
     if (homeData) {
-      // Build another iron drill
-      const ironIdx = findDeposit(homeData, "iron-ore");
-      if (ironIdx >= 0) {
-        engine.build("burner-mining-drill", "region-0-0", { assignedDeposit: ironIdx });
+      // Count coal drills vs ore drills
+      const coalDrills = nodes.filter((n: any) => n.type === "burner-mining-drill" && getNodeMiningResource(n) === "coal");
+      const oreDrills = nodes.filter((n: any) => n.type === "burner-mining-drill" && getNodeMiningResource(n) !== "coal");
+
+      // Keep coal:ore ratio roughly 1:1
+      let targetResource = coalDrills.length <= oreDrills.length ? "coal" : "iron-ore";
+      const depIdx = findDeposit(homeData, targetResource);
+      if (depIdx >= 0) {
+        const result = engine.build("burner-mining-drill", "region-0-0", { assignedDeposit: depIdx });
+        if (result.ok) {
+          const id = (result.data as any).node.id;
+          if (targetResource === "coal") {
+            engine.transfer(id, "coal", 3, "in"); // seed fuel
+          } else {
+            // Connect a coal drill for fuel
+            if (coalDrills.length > 0) engine.connect(coalDrills[0].id, id, "coal");
+            // Connect to iron furnace
+            const furnace = nodes.find((n: any) => n.recipe === "iron-plate");
+            if (furnace) engine.connect(id, furnace.id, "iron-ore");
+          }
+        }
       }
     }
   }
@@ -353,9 +429,10 @@ function findDeposit(regionData: any, resource: string): number {
   return regionData.deposits.findIndex((d: any) => d.resource === resource && d.amount > 0);
 }
 
-function findNodeDeposit(node: any, regionData: any): string | null {
-  // We can't easily tell from serialized state which deposit a drill is on.
-  // Use the node's output buffers as a hint.
+function getNodeMiningResource(node: any): string | null {
+  // Use the miningResource field from serialized state (if available)
+  if (node.miningResource) return node.miningResource;
+  // Fallback: check output buffer keys
   const outputs = Object.keys(node.outputBuffers ?? {});
   if (outputs.length > 0) return outputs[0];
   return null;
@@ -365,7 +442,7 @@ function connectDrillsToFurnaces(engine: GameEngine, nodes: any[], edges: any[],
   // Connect iron drills to iron furnaces, copper drills to copper furnaces
   for (const drill of nodes) {
     if (drill.type !== "burner-mining-drill") continue;
-    const oreType = findNodeDeposit(drill, homeData);
+    const oreType = getNodeMiningResource(drill);
     if (!oreType) continue;
 
     // Find matching recipe

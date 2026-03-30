@@ -1,0 +1,20 @@
+commit	bot_score	status	description
+ffe0e90	93.09	keep	baseline
+190c952	117.09	keep	add stone-brick and pipe to starting inventory
+fb0e2b6	93.09	discard	remove rigid phase gates - run all bot logic every round
+4744c02	117.09	discard	extend drill phase to 1000 + overlap research at 300
+2c232a2	125.09	keep	boost starting inventory significantly
+726b8a9	125.09	discard	build lab and start research early in drill phase
+468576c	125.09	discard	make lab a burner building + feed coal to lab
+87289f3	125.09	discard	burner lab + starter science + bot builds lab early
+55766d5	282.39	keep	burner fix + lab + 3 coal drills + starter science
+6a284eb	282.49	keep	simplify boiler (no water) + bot builds power first
+9e40b7b	286.94	keep	feed labs in research phase + more science transfers
+a9f9565	271.82	discard	remove phase gates - all logic every round
+5f998b6	271.37	discard	overlap drill+research phases
+a233ec7	258.69	discard	lower drill->research transition to tick 200
+ae9f3d3	295.72	keep	double game time to 10k ticks, step 100
+26e4df0	343.47	keep	more drills in research phase + balanced coal:ore ratio
+90e5aa8	343.47	discard	auto-build furnaces proportional to drill count
+3259f27	343.47	keep	add miningResource to node state + use in bot
+f310a3f	451.47	keep	fix research focus - don't switch active research

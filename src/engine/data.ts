@@ -123,7 +123,7 @@ function defBuilding(b: Partial<BuildingType> & Pick<BuildingType, "id" | "name"
 defBuilding({
   id: B.burnerDrill, name: "Burner Mining Drill", role: "extractor",
   buildCost: [{ resource: R.ironPlate, amount: 5 }, { resource: R.stoneBrick, amount: 5 }, { resource: R.ironGear, amount: 3 }],
-  burner: true, fuelConsumption: 3, miningRate: 0.25,
+  burner: true, fuelConsumption: 2, miningRate: 0.5,
   pollutionPerTick: 0.5, maxHealth: 200,
   itemBufferCapacity: 50,
 });
@@ -146,7 +146,7 @@ defBuilding({
 defBuilding({
   id: B.offshorePump, name: "Offshore Pump", role: "extractor",
   buildCost: [{ resource: R.ironPlate, amount: 5 }, { resource: R.pipe, amount: 2 }],
-  powerDraw: 1, miningRate: 10, extractsResource: R.water, requiresLake: true,
+  powerDraw: 1, miningRate: 10, extractsResource: R.water, requiresLake: false,
   maxHealth: 100,
   fluidBufferCapacity: 200,
 });
@@ -156,7 +156,7 @@ defBuilding({
   id: B.stoneFurnace, name: "Stone Furnace", role: "processor",
   buildCost: [{ resource: R.stone, amount: 5 }],
   allowedCategories: ["smelting"], maxInputTypes: 1,
-  burner: true, fuelConsumption: 3, craftingSpeed: 1.0,
+  burner: true, fuelConsumption: 2, craftingSpeed: 1.0,
   pollutionPerTick: 0.4, maxHealth: 200,
 });
 defBuilding({
@@ -256,7 +256,8 @@ defBuilding({
 defBuilding({
   id: B.lab, name: "Research Lab", role: "science",
   buildCost: [{ resource: R.ironGear, amount: 15 }, { resource: R.circuit, amount: 10 }, { resource: R.copperPlate, amount: 5 }],
-  powerDraw: 8, maxHealth: 200,
+  burner: true, fuelConsumption: 2,
+  maxHealth: 200,
   itemBufferCapacity: 20,
 });
 

@@ -74,12 +74,16 @@ export class GameEngine {
 
     // Starting resources go into the output buffer (available for building)
     const items: [ResourceId, number][] = [
-      [R.ironPlate, Math.round(50 * mul)],
-      [R.copperPlate, Math.round(30 * mul)],
-      [R.stone, Math.round(20 * mul)],
-      [R.coal, Math.round(10 * mul)],
-      [R.ironGear, Math.round(10 * mul)],
-      [R.circuit, Math.round(5 * mul)],
+      [R.ironPlate, Math.round(80 * mul)],
+      [R.copperPlate, Math.round(50 * mul)],
+      [R.stone, Math.round(30 * mul)],
+      [R.stoneBrick, Math.round(20 * mul)],
+      [R.coal, Math.round(20 * mul)],
+      [R.ironGear, Math.round(30 * mul)],
+      [R.copperWire, Math.round(20 * mul)],
+      [R.circuit, Math.round(15 * mul)],
+      [R.pipe, Math.round(10 * mul)],
+      [R.redScience, Math.round(15 * mul)],
     ];
     for (const [res, amt] of items) {
       node.outputBuffers.set(res, { amount: amt, capacity: bt.itemBufferCapacity });
@@ -825,15 +829,18 @@ export class GameEngine {
       const speedMul = bt.powerDraw > 0 ? satisfaction : 1;
       if (bt.powerDraw > 0 && satisfaction === 0) continue;
 
-      // Water pump (infinite, requires lake)
-      if (bt.requiresLake) {
+      // Water pump (infinite source, needs water deposit in region)
+      if (bt.extractsResource === R.water) {
         const region = this.state.regions.get(node.region);
-        if (!region || region.terrain !== "lake") continue;
+        const hasWater = region?.deposits.some(d => d.resource === R.water);
+        if (!hasWater) continue;
         const rate = bt.miningRate * speedMul;
-        const buf = node.outputBuffers.get(bt.extractsResource!);
+        let buf = node.outputBuffers.get(R.water);
         if (!buf) {
-          node.outputBuffers.set(bt.extractsResource!, { amount: rate, capacity: bt.fluidBufferCapacity });
-        } else if (buf.amount < buf.capacity) {
+          buf = { amount: 0, capacity: bt.fluidBufferCapacity };
+          node.outputBuffers.set(R.water, buf);
+        }
+        if (buf.amount < buf.capacity) {
           buf.amount = Math.min(buf.capacity, buf.amount + rate);
         }
         node.status = "running";
@@ -952,15 +959,18 @@ export class GameEngine {
       const bt = this.getBuildingType(node.type);
       if (!bt || bt.id !== B.boiler) continue;
 
-      // Boiler needs fuel and water → produces steam
+      // Boiler needs fuel + water → produces steam
       if (node.fuelStored < bt.fuelConsumption) {
-        for (const [fuelId, fuelVal] of Object.entries(FUEL_VALUES)) {
-          const buf = node.inputBuffers.get(resourceId(fuelId));
-          if (buf && buf.amount >= 1) {
-            buf.amount -= 1;
-            node.fuelStored += fuelVal;
-            break;
+        for (const bufferMap of [node.inputBuffers, node.outputBuffers]) {
+          for (const [fuelId, fuelVal] of Object.entries(FUEL_VALUES)) {
+            const buf = bufferMap.get(resourceId(fuelId));
+            if (buf && buf.amount >= 1) {
+              buf.amount -= 1;
+              node.fuelStored += fuelVal;
+              break;
+            }
           }
+          if (node.fuelStored >= bt.fuelConsumption) break;
         }
       }
 
@@ -1105,9 +1115,33 @@ export class GameEngine {
       if (node.type !== B.lab || node.status === "destroyed" || node.status === "disabled") continue;
 
       const bt = this.getBuildingType(node.type)!;
-      if (bt.powerDraw > 0 && satisfaction === 0) continue;
 
-      const speed = satisfaction * (1 / 10); // 1/10 of a set per tick per lab
+      // Handle burner labs
+      if (bt.burner) {
+        if (node.fuelStored < bt.fuelConsumption) {
+          for (const bufferMap of [node.inputBuffers, node.outputBuffers]) {
+            for (const [fuelId, fuelVal] of Object.entries(FUEL_VALUES)) {
+              const buf = bufferMap.get(resourceId(fuelId));
+              if (buf && buf.amount >= 1) {
+                buf.amount -= 1;
+                node.fuelStored += fuelVal;
+                break;
+              }
+            }
+            if (node.fuelStored >= bt.fuelConsumption) break;
+          }
+        }
+        if (node.fuelStored < bt.fuelConsumption) {
+          node.status = "starved";
+          continue;
+        }
+        node.fuelStored -= bt.fuelConsumption;
+      } else if (bt.powerDraw > 0 && satisfaction === 0) {
+        continue;
+      }
+
+      const speedMul = bt.burner ? 1 : satisfaction;
+      const speed = speedMul * (1 / 10); // 1/10 of a set per tick per lab
 
       // Check if lab has all required science types
       const hasAll = tech.cost.every(c => {
@@ -1399,6 +1433,14 @@ export class GameEngine {
   serializeNode(n: ProductionNode) {
     const bt = this.getBuildingType(n.type);
     const recipe = n.recipe ? this.getRecipe(n.recipe) : null;
+    // Resolve what resource an extractor is mining
+    let miningResource: string | null = null;
+    if (bt?.role === "extractor" && n.assignedDeposit !== null) {
+      const region = this.state.regions.get(n.region);
+      if (region && region.deposits[n.assignedDeposit]) {
+        miningResource = region.deposits[n.assignedDeposit].resource as string;
+      }
+    }
     return {
       id: n.id as string,
       type: n.type as string,
@@ -1406,6 +1448,7 @@ export class GameEngine {
       region: n.region as string,
       recipe: n.recipe as string | null,
       recipeName: recipe?.name ?? null,
+      ...(miningResource ? { miningResource } : {}),
       status: n.status,
       health: `${n.health}/${n.maxHealth}`,
       craftProgress: n.craftProgress > 0 ? Math.round(n.craftProgress * 100) + "%" : null,

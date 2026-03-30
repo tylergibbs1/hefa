@@ -56,6 +56,7 @@ export function generateRegion(x: number, y: number, seed: number, difficulty: D
         makeDeposit("copper-ore", 40000, 1.0, diff),
         makeDeposit("coal", 30000, 1.0, diff),
         makeDeposit("stone", 20000, 1.0, diff),
+        { resource: resourceId("water"), amount: Infinity, richness: 1.0 },
       ],
       pollution: 0,
       nestDensity: 0,

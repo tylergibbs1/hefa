@@ -32,7 +32,7 @@ describe("GameEngine", () => {
       expect(e.state.nodes.size).toBe(1);
       const storage = [...e.state.nodes.values()][0];
       expect(storage.type).toBe(B.storageChest);
-      expect(storage.outputBuffers.get(R.ironPlate)?.amount).toBe(100); // 50 * 2.0 peaceful
+      expect(storage.outputBuffers.get(R.ironPlate)?.amount).toBe(160); // 80 * 2.0 peaceful
     });
 
     it("discovers home region and neighbors", () => {
@@ -160,10 +160,10 @@ describe("GameEngine", () => {
       expect(coalOutput).toBeGreaterThan(0);
       expect(drill.status).toBe("running");
 
-      // Burner drill on coal consumes fuel faster than it mines (0.375 vs 0.25/tick),
-      // so it eventually starves without an external coal source
+      // With balanced rates (0.5 mining, 2 fuel/tick, coal=8 energy),
+      // a coal drill self-sustains indefinitely
       e.advance(200);
-      expect(drill.status).toBe("starved");
+      expect(drill.status).toBe("running");
     });
 
     it("burner drill without fuel becomes starved", () => {
@@ -233,23 +233,11 @@ describe("GameEngine", () => {
       const e = engine();
       giveResources(e);
 
-      // Build power infrastructure (boiler + steam engine)
-      const boilerId = buildAndGet(e, "boiler", "region-0-0");
-      const steamId = buildAndGet(e, "steam-engine", "region-0-0");
-      const boiler = e.state.nodes.get(boilerId as unknown as NodeId)!;
-      const steamEng = e.state.nodes.get(steamId as unknown as NodeId)!;
-
-      // Give boiler fuel and water, connect steam output to engine
-      boiler.fuelStored = 1000;
-      boiler.inputBuffers.set(R.water, { amount: 500, capacity: 500 });
-      boiler.outputBuffers.set(R.steam, { amount: 0, capacity: 200 });
-      e.connect(boilerId, steamId, "steam");
-      steamEng.inputBuffers.set(R.steam, { amount: 0, capacity: 200 });
-
-      // Build a lab
+      // Build a burner lab (no power infrastructure needed)
       const labId = buildAndGet(e, "lab", "region-0-0");
       const lab = e.state.nodes.get(labId as unknown as NodeId)!;
       lab.inputBuffers.set(R.redScience, { amount: 20, capacity: 20 });
+      lab.fuelStored = 500; // plenty of fuel
 
       e.startResearch("automation"); // costs 10 red science
 
