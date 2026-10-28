@@ -21,32 +21,27 @@ npx tsx src/cli/main.ts state
 # Watch via browser
 npm run server   # terminal 1: game engine on ws://localhost:3001
 npm run viz      # terminal 2: visualization on http://localhost:3000
+# or both at once
+npm run dev
 ```
 
-## Architecture
+`npm run hefa -- <command>` is a shorter way to call the CLI. The server reads `PORT`, but the visualization always connects to port 3001.
 
-```
-src/
-  engine/          Pure TypeScript simulation (zero dependencies)
-    types.ts       Branded ID types, terrain, difficulty, scoring
-    data.ts        24 buildings, 35 recipes, 30+ technologies
-    engine.ts      Tick-based simulation (~1200 lines)
-    mapgen.ts      Seeded procedural map generation
-    rng.ts         Deterministic PRNG (xoshiro128**)
-  server/          WebSocket server wrapping the engine
-  cli/             CLI interface (JSON in, JSON out)
+## Game Concepts
 
-web/               React + D3 visualization
-  src/
-    components/
-      ProductionGraph.tsx   D3 force-directed canvas graph
-      RegionMap.tsx         D3 SVG hex map
-      Dashboard.tsx         Recharts production/power/science charts
-      ActionLog.tsx         Scrolling event feed
+**Regions**: Abstract map areas with resource deposits, terrain types (plains, forest, desert, marshland, mountains, lake), and threat levels. Seeded procedural generation.
 
-bench/
-  bot.ts           Heuristic bot for benchmarking AI playability
-```
+**Buildings**: 24 types across 6 roles -- extractors (burner/electric drills, pumpjack), processors (furnaces, assemblers mk1-3, chemical plant, oil refinery), power (boiler, steam engine, solar, nuclear), science (research lab), defense (gun/laser turrets, walls), storage (chest, tank), and the rocket silo.
+
+**Recipes**: 35 recipes across smelting, crafting, chemistry, and oil processing. Five tiers from raw ore to rocket parts.
+
+**Tech Tree**: 30+ technologies from red science through all 5 science packs to rocket launch. Repeatable infinite techs for mining productivity and turret damage.
+
+**Power**: Generators produce energy, machines consume it. When demand exceeds supply, everything slows proportionally. Accumulators buffer surpluses.
+
+**Threats**: Factory pollution spreads across regions and triggers attacks from biter nests. Turrets and walls defend. Nests can be cleared with sustained firepower.
+
+**Win Condition**: Build and launch a rocket with a satellite.
 
 ## CLI Commands
 
@@ -71,22 +66,6 @@ bench/
 
 All commands return JSON with `{ ok: true, data: ... }` or `{ ok: false, error: "...", suggestion: "..." }`.
 
-## Game Concepts
-
-**Regions**: Abstract map areas with resource deposits, terrain types (plains, forest, desert, marshland, mountains, lake), and threat levels. Seeded procedural generation.
-
-**Buildings**: 24 types across 6 roles -- extractors (burner/electric drills, pumpjack), processors (furnaces, assemblers mk1-3, chemical plant, oil refinery), power (boiler, steam engine, solar, nuclear), science (research lab), defense (gun/laser turrets, walls), storage (chest, tank), and the rocket silo.
-
-**Recipes**: 35 recipes across smelting, crafting, chemistry, and oil processing. Five tiers from raw ore to rocket parts.
-
-**Tech Tree**: 30+ technologies from red science through all 5 science packs to rocket launch. Repeatable infinite techs for mining productivity and turret damage.
-
-**Power**: Generators produce energy, machines consume it. When demand exceeds supply, everything slows proportionally. Accumulators buffer surpluses.
-
-**Threats**: Factory pollution spreads across regions and triggers attacks from biter nests. Turrets and walls defend. Nests can be cleared with sustained firepower.
-
-**Win Condition**: Build and launch a rocket with a satellite.
-
 ## Scoring
 
 ```
@@ -108,11 +87,38 @@ The web frontend connects to the engine via WebSocket and renders four views:
 
 **Action Log** -- Scrolling event feed color-coded by type.
 
+## Architecture
+
+```
+src/
+  engine/          Pure TypeScript simulation (zero dependencies)
+    types.ts       Branded ID types, terrain, difficulty, scoring
+    data.ts        24 buildings, 35 recipes, 30+ technologies
+    engine.ts      Tick-based simulation (~1800 lines)
+    mapgen.ts      Seeded procedural map generation
+    rng.ts         Deterministic PRNG (xoshiro128**)
+  server/          WebSocket server wrapping the engine
+  cli/             CLI interface (JSON in, JSON out)
+
+web/               React + D3 visualization
+  src/
+    components/
+      ProductionGraph.tsx   D3 force-directed canvas graph
+      RegionMap.tsx         D3 SVG hex map
+      Dashboard.tsx         Recharts production/power/science charts
+      ActionLog.tsx         Scrolling event feed
+
+bench/
+  bot.ts           Heuristic bot for benchmarking AI playability
+```
+
 ## Auto-Research Results
 
 An autonomous experiment loop optimizes AI playability by modifying the engine and a heuristic bot, measuring a composite score, keeping improvements and discarding regressions.
 
 **Baseline: 93.09 -> Current: 451.47** (4.85x improvement, 18 experiments)
+
+The loop is configured in [`research.toml`](research.toml) and every run is logged in [`results.tsv`](results.tsv).
 
 | Experiment | Score | Delta | Status | Description |
 |-----------|-------|-------|--------|-------------|
